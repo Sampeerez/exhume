@@ -43,7 +43,7 @@ FALSE_THRESHOLD = 0.85   # confidence needed before a match is hidden as a false
 # Bumped whenever the judging prompt/shots/context strategy changes materially: it's baked into
 # the verdict cache key, so an improvement (or a fix to a bad verdict) takes effect immediately
 # instead of being masked by a stale cached answer from the old prompt.
-PROMPT_VERSION = 5
+PROMPT_VERSION = 6
 
 # Detectors whose matches are ambiguous without context. Provider-specific tokens
 # (AWS, GitHub, ...) and live-verified credentials are never second-guessed.
@@ -91,7 +91,9 @@ _SHOTS = {
     "card": [("4539148803436467", "Tarjeta Visa 4539 1488 0343 6467 caduca 12/27", "REAL"),
              ("412499999999994", "TOTAL 62.412499999999994", "FALSE"),
              ("537499999999994", "PRECIO STOCK 537499999999994", "FALSE"),
-             ("5500000000000004", "Pago con tarjeta Mastercard 5500 0000 0000 0004 CVV 123", "REAL")],
+             ("5500000000000004", "Pago con tarjeta Mastercard 5500 0000 0000 0004 CVV 123", "REAL"),
+             ("474847787847442", "..&)!-&\"&!&''&'&&&,&,.474847787847442,+&+(,&(,&&+( (datos binarios sin sentido)",
+              "FALSE")],
     "iban": [("ES9121000418450200051332", "Transferencia a la cuenta IBAN ES91 2100 0418 4502 0005 1332", "REAL"),
              ("ES9121000418450200051332", "Pedido ES9121000418450200051332-2024 lote 5", "FALSE"),
              ("ES7921000813610123456789", "Datos bancarios: ES79 2100 0813 6101 2345 6789 (La Caixa)", "REAL"),
@@ -508,6 +510,28 @@ def _looks_like_numbered_list(f: Finding) -> bool:
     return hits >= _SECTION_LIST_MIN_HITS
 
 
+# A strings-dump of a binary (an installer .exe, a .dwg/.msi...) decoded as text produces lines
+# that are mostly symbol noise with no real words — syntactically fine for a regex + checksum
+# match (a stray digit run inside the noise can coincidentally pass Luhn) but meaningless. A real
+# scan showed exactly this: a "Credit card" match judged REAL by the model inside such a line.
+# This only runs at the judging layer, never in scan_text's universal per-line filter: a wrong
+# call here just hides the finding by default (recoverable via "Show dismissed"), whereas a wrong
+# call in the detector-level filter would mean the Finding is never created at all — checked
+# against a deliberately dense, legitimate single-line JSON config, which this threshold (matching
+# the existing _is_junk value-level convention) correctly leaves alone while still catching every
+# garbled-binary sample tried.
+_NOISE_SYMBOL_RATIO = 0.45
+_NOISE_MIN_LEN = 20
+
+
+def _looks_like_binary_noise(f: Finding) -> bool:
+    line = _own_line(f)
+    if len(line) < _NOISE_MIN_LEN:
+        return False
+    symbols = sum(1 for c in line if not (c.isalnum() or c.isspace()))
+    return symbols / len(line) > _NOISE_SYMBOL_RATIO
+
+
 def _ctx_key(f: Finding) -> tuple:
     return (f.detector, _DIGITS.sub("#", f.context or "")[:160], os.path.splitext(f.path)[1].lower())
 
@@ -520,8 +544,8 @@ def _label(f: Finding, verdict: str, how: str) -> None:
 def judge(results: list[FileResult], engine, max_calls: int = 4000) -> dict:
     """Judge ambiguous findings in place. Returns counters for reporting."""
     cand = [f for r in results for f in r.findings if _is_judged(f)]
-    stats = {"candidates": len(cand), "asked": 0, "cached": 0, "labeled": 0, "listed": 0, "real": 0,
-             "false": 0, "inherited": 0, "skipped": 0}
+    stats = {"candidates": len(cand), "asked": 0, "cached": 0, "labeled": 0, "listed": 0, "noise": 0,
+             "real": 0, "false": 0, "inherited": 0, "skipped": 0}
     if not cand:
         return stats
     # most severe / most relevant first so the call budget is spent where it matters
@@ -551,6 +575,12 @@ def judge(results: list[FileResult], engine, max_calls: int = 4000) -> dict:
             by_value[k1] = by_ctx[k2] = "false"
             _label(f, "false", "sits among several dotted section numbers (a manual's table of "
                                "contents/clauses) — not sent to the model")
+            return "false"
+        if _looks_like_binary_noise(f):
+            stats["noise"] += 1
+            by_value[k1] = by_ctx[k2] = "false"
+            _label(f, "false", "the surrounding line is mostly symbol noise (a binary's strings-dump, "
+                               "not real text) — not sent to the model")
             return "false"
         old = vcache.get(f)
         if old:
@@ -599,6 +629,11 @@ def judge(results: list[FileResult], engine, max_calls: int = 4000) -> dict:
                     stats["listed"] += 1
                     _label(f, "false", "sits among several dotted section numbers (a manual's table "
                                        "of contents/clauses) — not sent to the model")
+                    v = "false"
+                elif _looks_like_binary_noise(f):
+                    stats["noise"] += 1
+                    _label(f, "false", "the surrounding line is mostly symbol noise (a binary's "
+                                       "strings-dump, not real text) — not sent to the model")
                     v = "false"
                 else:
                     v = by_value.get((f.detector, f.secret)) or verdicts[0]

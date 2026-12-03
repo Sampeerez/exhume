@@ -209,7 +209,7 @@ def test_coverage_breakdown_is_a_floating_popover_with_actionable_hints(tmp_path
     skipped y 3 too big? quiero que se analice TODO")."""
     stats = _stats()
     stats.coverage = {"scanned": 10, "binary_skipped": 3, "media_skipped": 2,
-                      "ocr_unavailable": 1, "too_big": 1, "document_failed": 1}
+                      "ocr_unavailable": 1, "ocr_failed": 1, "too_big": 1, "document_failed": 1}
     p = tmp_path / "r.html"
     write_html(build_payload(_sample_results(), stats), str(p))
     html = p.read_text()
@@ -217,6 +217,20 @@ def test_coverage_breakdown_is_a_floating_popover_with_actionable_hints(tmp_path
     assert "--strings (or --deep)" in html
     assert "--max-size 0 (or --deep)" in html
     assert "tesseract" in html
+
+
+def test_ocr_failed_is_distinct_from_ocr_unavailable_in_the_report(tmp_path):
+    """Reported: tesseract was genuinely installed, but the report still said "1 images without
+    OCR" with the tesseract-install hint. A per-file OCR failure (corrupt image) must get its own
+    bucket and hint, under "Failed" rather than "Skipped by default" — installing tesseract again
+    can never fix a corrupt file."""
+    stats = _stats()
+    stats.coverage = {"scanned": 10, "ocr_failed": 1}
+    p = tmp_path / "r.html"
+    write_html(build_payload(_sample_results(), stats), str(p))
+    html = p.read_text()
+    assert "images OCR failed on" in html
+    assert "not a tesseract installation problem" in html
 
 
 def test_hidden_and_ai_notes_sit_in_one_flex_row_not_overlapping(tmp_path):

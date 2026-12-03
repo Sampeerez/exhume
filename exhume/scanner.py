@@ -259,7 +259,11 @@ def process_entry(real_path: str, display_path: str, cfg: Config,
     elif ext in IMAGE_EXT and cfg.ocr and not too_big:
         text, method = ocr_image(real_path)
         if text is None:
-            _bump(counter, "ocr_unavailable")
+            # "no-ocr" means tesseract genuinely isn't available; "ocr-error:<Type>" means
+            # tesseract is fine but THIS file is corrupt/truncated/unsupported — installing
+            # tesseract again would never fix that, so it must not land in the same bucket as
+            # (and get the same misleading install hint as) a real missing-tesseract case.
+            _bump(counter, "ocr_unavailable" if method == "no-ocr" else "ocr_failed")
     elif ext in BINARY_SKIP and not cfg.scan_strings:
         _bump(counter, "media_skipped")
         return [rec] if rec.interesting else []
@@ -526,7 +530,8 @@ class Scanner:
             self.stats.ai_filter = st
             eprint(f"{Colors.GR}AI ({self.stats.ai_engine}): {st['real']} real, {st['false']} false positives "
                    f"hidden ({st['asked']} model calls, {st['labeled']} already labelled, "
-                   f"{st['listed']} numbered-list, {st['cached']} remembered, {st['inherited']} inherited"
+                   f"{st['listed']} numbered-list, {st['noise']} binary-noise, {st['cached']} remembered, "
+                   f"{st['inherited']} inherited"
                    f"{', ' + str(st['skipped']) + ' not judged' if st['skipped'] else ''}).{Colors.END}")
         if has_assets:
             sa = ai_filter.judge_assets(results, engine)

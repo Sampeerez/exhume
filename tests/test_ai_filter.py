@@ -259,3 +259,42 @@ def test_single_other_section_number_is_not_enough_to_bypass():
     text = "3.2.2.1 Seguridad en el almacén\nIntroducción general\nCapítulo tres"
     f = next(x for x in scan_text(text, 3.5) if x.detector == "Public IPv4")
     assert not ai_filter._looks_like_numbered_list(f)
+
+
+def test_binary_noise_card_bypasses_the_model_entirely():
+    """Reported from a real scan: a digit run inside a binary's strings-dump (setup.exe) happened
+    to pass Luhn and the model judged it REAL, because the surrounding line is meaningless symbol
+    noise with nothing for the model to reason about. Must be caught deterministically instead."""
+
+    class BrokenEngine:
+        name = "broken"
+
+        def ask(self, system, user, shots=()):
+            raise AssertionError("a binary strings-dump line must never be sent to the model")
+
+    text = ("E19?CGHLLM0OQOOOOLJIHD?>61.&)!—& \"&!& \"\"&\"%\"&\"&&\"''&'&&&,&,..474847787847442,+&+(,&(,&&+(,&,&&+(\n")
+    fs = [x for x in scan_text(text, 3.5) if x.detector == "Credit card"]
+    assert len(fs) == 1 and fs[0].secret == "474847787847442"
+    r = FileResult(path="setup.exe", name="setup.exe", ext=".exe", size=1, findings=fs)
+    stats = ai_filter.judge([r], BrokenEngine())
+    assert fs[0].ai_verdict == "false"
+    assert "symbol noise" in fs[0].ai_note
+    assert stats["noise"] == 1 and stats["asked"] == 0
+
+
+def test_dense_but_legitimate_context_is_not_flagged_as_noise():
+    """A real secret can sit on a symbol-dense but genuinely legitimate line (minified JSON, a
+    connection string) — the noise check must not swallow those, since a wrong call here hides a
+    real finding by default. Checked directly against the heuristic, not just hand-picked examples,
+    since the threshold was tuned empirically against exactly these kinds of lines."""
+    legit_lines = [
+        '{"customer": "Juan Perez", "card": "4539148803436467", "cvv": 123, "ok": true}',
+        "postgres://user:SuperSecretPass1!@db.internal.company.com:5432/prod?sslmode=require",
+        '    "sensitive_columns": ["dni", "email", "password_hash"],',
+        "DEBUG:root:2024-01-01 12:00:00,123 - GET /api/v1/users?token=abc123&format=json HTTP/1.1",
+    ]
+    for line in legit_lines:
+        f = next((x for x in scan_text(line, 3.5) if x.detector == "Credit card"), None)
+        if f is None:
+            continue  # not every sample line contains a Credit card match; that's fine
+        assert not ai_filter._looks_like_binary_noise(f), line

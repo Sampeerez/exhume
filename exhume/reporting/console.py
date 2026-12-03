@@ -45,7 +45,7 @@ def print_report(results: list[FileResult], stats: ScanStats, cfg: Config) -> No
         labels = {"scanned": "content scanned", "archives": "archives unpacked",
                   "media_skipped": "media skipped", "binary_skipped": "binary skipped",
                   "document_failed": "documents unreadable", "ocr_unavailable": "images without OCR",
-                  "too_big": "too big",
+                  "ocr_failed": "images OCR failed on", "too_big": "too big",
                   "timeout": "timed out", "error": "errors"}
         parts = [f"{v} {labels.get(k, k)}" for k, v in stats.coverage.items() if v]
         line += f"\n{C.GR}Coverage:{C.END} " + " · ".join(parts)

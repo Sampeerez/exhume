@@ -117,6 +117,38 @@ def test_coverage_counts(tmp_path, cfg):
     assert scanner.stats.coverage.get("media_skipped") == 1
 
 
+def test_ocr_unavailable_vs_ocr_failed_are_separate_buckets(tmp_path, cfg, monkeypatch):
+    """Reported from a real scan: tesseract was genuinely installed, yet the report kept saying
+    "1 images without OCR" with the (now wrong) hint to install tesseract. Root cause: a per-file
+    OCR failure (corrupt/unsupported image) landed in the SAME counter as "tesseract isn't
+    available at all" — the two must stay distinct so the hint is never misleading."""
+    import exhume.scanner as scanner_mod
+
+    (tmp_path / "ok.txt").write_text("hello")
+    (tmp_path / "corrupt.png").write_bytes(b"not a real png")
+    cfg.target = str(tmp_path)
+
+    monkeypatch.setattr(scanner_mod, "ocr_image",
+                        lambda path: (None, "ocr-error:UnidentifiedImageError"))
+    scanner = Scanner(cfg)
+    scanner.run()
+    assert scanner.stats.coverage.get("ocr_failed") == 1
+    assert scanner.stats.coverage.get("ocr_unavailable") is None
+
+
+def test_ocr_genuinely_unavailable_still_counts_separately(tmp_path, cfg, monkeypatch):
+    import exhume.scanner as scanner_mod
+
+    (tmp_path / "pic.png").write_bytes(b"not a real png")
+    cfg.target = str(tmp_path)
+
+    monkeypatch.setattr(scanner_mod, "ocr_image", lambda path: (None, "no-ocr"))
+    scanner = Scanner(cfg)
+    scanner.run()
+    assert scanner.stats.coverage.get("ocr_unavailable") == 1
+    assert scanner.stats.coverage.get("ocr_failed") is None
+
+
 def test_media_is_string_scanned_by_default(tmp_path, cfg):
     """Defaults are exhaustive now: a media file isn't silently skipped unless --no-strings
     is explicitly passed (cfg.scan_strings already defaults to True)."""

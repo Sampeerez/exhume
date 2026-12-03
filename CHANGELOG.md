@@ -4,6 +4,34 @@ All notable versions of Exhume.
 
 ## [Unreleased]
 
+### Fixed (AI judged a binary's strings-dump garbage as a real credit card)
+Reported from a real scan: a "Credit card" match (Luhn-valid by coincidence) was judged REAL by
+the AI inside `setup.exe`, where the surrounding "context" was meaningless, mostly-symbol noise
+from a binary strings-dump, not real text. Root-caused to two gaps: the universal per-line garbage
+filter (`_is_garbage_line`) only catches replacement chars/control bytes, not printable-but-random
+noise; and the Credit card detector never runs the existing value-level `_is_junk` check at all (it
+has no `needs_entropy` flag — only a Luhn check), and that check wouldn't have caught an all-digit
+value anyway. Considered widening the universal per-detector filter, but testing it against a
+deliberately dense, legitimate single-line JSON config showed it would also start hiding real
+secrets in minified/compact data — too risky for something that deletes a Finding outright. Instead
+added `_looks_like_binary_noise()` at the AI-judging layer only (`exhume/ai_filter.py`), where a
+wrong call just hides the finding by default (recoverable via "Show dismissed") instead of losing
+it — verified against both the exact reported line and a batch of dense-but-legitimate lines
+(minified JSON, connection strings, log lines) to confirm real secrets still get through. Also
+added a garbled-binary few-shot example for `kind="card"` (mirroring the one `kind="ip"` already
+had) so the model itself recognizes the pattern. `PROMPT_VERSION` bumped to 6.
+
+### Fixed (OCR coverage: "tesseract missing" vs. "this one image failed")
+Reported after installing tesseract per this session's new auto-install feature: the report still
+said "1 images without OCR" with the (now wrong) hint to install tesseract. Root cause:
+`ocr_image()` returns a different reason string for "tesseract genuinely isn't available"
+(`"no-ocr"`) vs. "tesseract is fine, this specific file is corrupt/unsupported"
+(`"ocr-error:<ExceptionType>"`), but the scanner bumped the same `ocr_unavailable` coverage counter
+for both, and the report attached the same (actively wrong, for the second case) install hint
+either way. Split into two counters — a genuine per-file OCR failure now shows as "images OCR
+failed on" under "Failed," with an accurate hint, instead of living under "Skipped by default"
+next to things a flag can actually fix.
+
 ### Fixed (AI triage summary cut off mid-sentence)
 Reported from a real scan: the executive summary stopped after "...posing significant privacy"
 with no closing punctuation. Confirmed via the model's own `finish_reason == "length"` that

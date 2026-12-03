@@ -821,6 +821,8 @@ def write_html(payload: dict, path: str, max_findings: int = HTML_MAX_DEFAULT) -
         "media_skipped": ("media files skipped", "include them: --strings (or --deep)"),
         "ocr_unavailable": ("images without OCR", "install the tesseract program (see console output), "
                             "then re-run"),
+        "ocr_failed": ("images OCR failed on", "corrupt, truncated, or an unsupported image format — "
+                      "not a tesseract installation problem"),
         "too_big": ("files too big, skipped", "raise or remove the cap: --max-size 0 (or --deep)"),
         "document_failed": ("documents unreadable", "corrupt, encrypted, or an unsupported format"),
         "timeout": ("timed out", "raise the per-file limit: --file-timeout"),
@@ -829,7 +831,7 @@ def write_html(payload: dict, path: str, max_findings: int = HTML_MAX_DEFAULT) -
     _cov_groups = [
         ("Processed", ("scanned", "archives")),
         ("Skipped by default", ("binary_skipped", "media_skipped", "ocr_unavailable", "too_big")),
-        ("Failed", ("document_failed", "timeout", "error")),
+        ("Failed", ("document_failed", "ocr_failed", "timeout", "error")),
     ]
 
     def cov_group(title: str, keys: tuple) -> str:
