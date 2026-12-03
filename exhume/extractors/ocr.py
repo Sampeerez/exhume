@@ -20,11 +20,18 @@ def _ocr_ready() -> bool:
         return False
 
 
-def tesseract_available() -> bool:
+def tesseract_available(force_recheck: bool = False) -> bool:
     """Whether OCR will actually work: pytesseract/Pillow import fine AND the system
     ``tesseract`` binary itself is callable. pip installs the former automatically; the
     latter is a native program pip can't install, so this can be False even when every
-    Python package is present — the one case the generic "optional extras" check misses."""
+    Python package is present — the one case the generic "optional extras" check misses.
+
+    *force_recheck* clears the cached result — needed right after attempting to install
+    tesseract, since otherwise the first (negative) check from a few lines earlier would be
+    served back instead of actually re-testing the binary.
+    """
+    if force_recheck:
+        _ocr_ready.cache_clear()
     return _ocr_ready()
 
 

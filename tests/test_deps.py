@@ -56,3 +56,36 @@ def test_pip_install_gives_up_early_without_bootstrapping_pip(monkeypatch):
     monkeypatch.setattr(deps.subprocess, "run", lambda *a, **k: calls.append(a))
     assert deps.pip_install("somepkg") is False
     assert calls == []
+
+
+def test_install_system_tool_skips_subprocess_when_already_available(monkeypatch):
+    calls = []
+    monkeypatch.setattr(deps.subprocess, "run", lambda *a, **k: calls.append(a))
+    assert deps.install_system_tool("tesseract", lambda: True) is True
+    assert calls == []
+
+
+def test_install_system_tool_returns_false_without_brew(monkeypatch):
+    """Linux's apt almost always needs sudo, which can't be run non-interactively without
+    hanging on a password prompt or surprising the user — left to the printed manual command
+    instead of attempted here, so no brew means no automatic attempt at all."""
+    monkeypatch.setattr(deps.shutil, "which", lambda name: None)
+    calls = []
+    monkeypatch.setattr(deps.subprocess, "run", lambda *a, **k: calls.append(a))
+    assert deps.install_system_tool("mdbtools", lambda: False) is False
+    assert calls == []
+
+
+def test_install_system_tool_runs_brew_and_rechecks(monkeypatch):
+    monkeypatch.setattr(deps.shutil, "which", lambda name: "/opt/homebrew/bin/brew" if name == "brew" else None)
+    calls = []
+    monkeypatch.setattr(deps.subprocess, "run", lambda *a, **k: calls.append(a))
+    results = iter([False, True])  # not available, then available after the (faked) install
+    assert deps.install_system_tool("tesseract", lambda: next(results)) is True
+    assert calls and calls[0][0] == ["brew", "install", "tesseract"]
+
+
+def test_install_system_tool_handles_brew_failure_gracefully(monkeypatch):
+    monkeypatch.setattr(deps.shutil, "which", lambda name: "/opt/homebrew/bin/brew" if name == "brew" else None)
+    monkeypatch.setattr(deps.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("boom")))
+    assert deps.install_system_tool("tesseract", lambda: False) is False

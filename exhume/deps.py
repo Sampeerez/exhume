@@ -6,6 +6,7 @@ documents, exotic archives, SMB, S3, OCR and YAML rules.
 from __future__ import annotations
 
 import importlib
+import shutil
 import subprocess
 import sys
 
@@ -101,6 +102,30 @@ def ensure(deps, autoinstall: bool, quiet: bool = True) -> dict[str, bool]:
                 ok = _module_available(module)
         have[short] = ok
     return have
+
+
+def install_system_tool(brew_formula: str, check, timeout: int = 240) -> bool:
+    """Install a native, non-pip system program via Homebrew when it's there — a safe,
+    user-level install (macOS's own default prefix, or Linuxbrew), no sudo involved. This is
+    the one case pip can't help with (tesseract for OCR, mdbtools for Access databases): the
+    Python wrapper package installs itself fine, but the underlying program is a separate
+    native build pip has no way to produce.
+
+    Debian/Ubuntu's apt almost always needs sudo, which can't be run non-interactively without
+    either hanging on a password prompt or surprising the user with an unapproved system
+    change — that case is left to the printed manual command instead of attempted here.
+
+    *check* is called before and after the attempt; its return value is the final result.
+    """
+    if check():
+        return True
+    if not shutil.which("brew"):
+        return False
+    try:
+        subprocess.run(["brew", "install", brew_formula], capture_output=True, timeout=timeout)
+    except Exception:
+        return False
+    return check()
 
 
 def resolve(config_autoinstall: bool, want_ocr: bool, quiet: bool = True) -> dict[str, bool]:

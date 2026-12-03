@@ -4,12 +4,14 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import shutil
 import sys
 
 from . import __version__
 from .config import Config
 from .console import Colors, eprint
-from .deps import resolve
+from .deps import install_system_tool, resolve
+from .extractors.mdb_peek import available as mdb_available
 from .extractors.ocr import tesseract_available
 from .reporting import print_report, write_outputs
 from .scanner import Scanner
@@ -205,10 +207,23 @@ def main(argv: list[str] | None = None) -> int:
     if missing:
         eprint(f"{Colors.Y}Optional extras unavailable:{Colors.END} {', '.join(sorted(missing))}")
     if cfg.ocr and have.get("pytesseract") and not tesseract_available():
-        eprint(f"{Colors.Y}OCR unavailable: the Python package is installed but the `tesseract` "
-               f"system program isn't — images will be skipped (not text-searched). Install it "
-               f"with `brew install tesseract` (macOS) or `apt install tesseract-ocr` (Linux), "
-               f"pip can't install this one for you.{Colors.END}")
+        if cfg.autoinstall and shutil.which("brew"):
+            eprint(f"{Colors.CY}  installing tesseract (brew)...{Colors.END}")
+        if cfg.autoinstall and install_system_tool("tesseract", lambda: tesseract_available(True)):
+            eprint(f"{Colors.GR}OCR ready: tesseract installed.{Colors.END}")
+        else:
+            eprint(f"{Colors.Y}OCR unavailable: the Python package is installed but the `tesseract` "
+                   f"system program isn't — images will be skipped (not text-searched). Install it "
+                   f"with `brew install tesseract` (macOS) or `apt install tesseract-ocr` (Linux), "
+                   f"pip can't install this one for you.{Colors.END}")
+    if cfg.db_peek and not mdb_available():
+        if cfg.autoinstall and shutil.which("brew"):
+            eprint(f"{Colors.CY}  installing mdbtools (brew)...{Colors.END}")
+            install_system_tool("mdbtools", mdb_available)
+        if not mdb_available():
+            eprint(f"{Colors.Y}Microsoft Access (.mdb/.accdb) files will be string-scanned instead "
+                   f"of read structurally — install `mdbtools` (`brew install mdbtools` / "
+                   f"`apt install mdbtools`) to also list their tables and columns.{Colors.END}")
     if cfg.verify:
         eprint(f"{Colors.Y}Live verification ON: discovered credentials will be tested against "
                f"provider APIs, and discovered IPs are probed to confirm they are real hosts. "

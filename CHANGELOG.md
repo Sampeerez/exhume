@@ -4,6 +4,24 @@ All notable versions of Exhume.
 
 ## [Unreleased]
 
+### Fixed (AI triage summary cut off mid-sentence)
+Reported from a real scan: the executive summary stopped after "...posing significant privacy"
+with no closing punctuation. Confirmed via the model's own `finish_reason == "length"` that
+generation was cut off by the token budget, not naturally finished — `max_tokens=380` wasn't always
+enough room for the instructed 3-section report (summary + up to 4 + up to 4 bullets). Raised the
+budget to 700, and added `_trim_incomplete_tail()` as a safety net: if a response still ends
+mid-sentence for any reason, the dangling fragment is dropped instead of shown, so the summary
+always reads as a complete thought even in a worst case.
+
+### Added (tesseract / mdbtools now install themselves)
+Both are native system programs (not pip packages), so `pip` auto-installing their Python wrappers
+was never enough — a scan would quietly skip every image or Access database with no clear reason
+why. `exhume/deps.py` gained `install_system_tool()`: when Homebrew is present (macOS), it tries
+`brew install tesseract` / `brew install mdbtools` itself, the same spirit as the AI model's
+self-install, before falling back to printing the exact manual command. No sudo is ever attempted
+(Linux's apt usually needs it, which can't be run non-interactively without risk), so that case
+still gets a clear, accurate manual-install message.
+
 ### Changed (defaults are now maximal/exhaustive out of the box)
 Requested directly: "quiero que por defecto estuvieran todas las opciones de deep... tiene que ser
 al máximo por defecto." A plain `exhume target`, no flags, now behaves like the old `--deep` always:

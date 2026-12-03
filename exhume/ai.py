@@ -30,6 +30,10 @@ from .models import FileResult, Verified, group_findings, group_sort_key
 _CONNECT_TIMEOUT = 2
 _GEN_TIMEOUT = 90
 _MAX_FINDINGS = 80
+# A real run cut off mid-sentence after "...posing significant privacy" — 380 wasn't always
+# enough room for a 3-section report (summary + up to 4 + up to 4 bullets); confirmed via
+# finish_reason=="length" that the model was still writing when it hit the old budget.
+_GEN_MAX_TOKENS = 700
 
 _SYSTEM = (
     "You are a senior penetration tester triaging secret-scanner findings. "
@@ -186,6 +190,21 @@ def _no_findings_guard(text: str, results: list[FileResult]) -> str:
                  r"\1No credential findings.\n", text)
 
 
+def _trim_incomplete_tail(text: str) -> str:
+    """If generation hit its token budget mid-sentence (confirmed via finish_reason=="length"
+    on a real run that cut off after "...posing significant privacy"), drop the dangling
+    partial sentence/bullet instead of showing a half-written tail. Pure text heuristic so it
+    works the same for both the bundled engine and Ollama, neither of which hands triage() a
+    structured "was this truncated" flag today."""
+    t = text.rstrip()
+    if not t or t[-1] in ".!?:)\"'’”`":
+        return t
+    cut = max(t.rfind("\n"), t.rfind(". "), t.rfind("! "), t.rfind("? "))
+    if cut > len(t) * 0.4:  # keep most of the text; only drop a genuinely trailing fragment
+        return t[:cut + 1].rstrip()
+    return t
+
+
 def _verified_live_guard(text: str, results: list[FileResult]) -> str:
     """The model is instructed to call something "VERIFIED-LIVE" only when the input actually
     tagged it that way, but a small model sometimes uses the phrase anyway — e.g. because
@@ -215,12 +234,13 @@ def triage(results: list[FileResult], ai_url: str, model: str = "", engine=None)
         text = ""
         for cap in (_MAX_FINDINGS, 40, 20, 10, 5, 2):
             try:
-                text = engine.generate(_SYSTEM, _build_prompt(results, max_groups=cap), max_tokens=380).strip()
+                text = engine.generate(_SYSTEM, _build_prompt(results, max_groups=cap),
+                                       max_tokens=_GEN_MAX_TOKENS).strip()
                 break
             except Exception:
                 text = ""
         if text:
-            text = _verified_live_guard(_no_findings_guard(text, results), results)
+            text = _verified_live_guard(_no_findings_guard(_trim_incomplete_tail(text), results), results)
             return {"model": getattr(engine, "name", "local AI"), "summary": text}
     models = available(ai_url)
     if not models:
@@ -229,7 +249,7 @@ def triage(results: list[FileResult], ai_url: str, model: str = "", engine=None)
     st, raw = _post(
         ai_url.rstrip("/") + "/api/generate",
         {"model": chosen, "prompt": f"{_SYSTEM}\n\n{_build_prompt(results)}", "stream": False,
-         "options": {"temperature": 0.2}},
+         "options": {"temperature": 0.2, "num_predict": _GEN_MAX_TOKENS}},
         _GEN_TIMEOUT,
     )
     if st != 200:
@@ -240,4 +260,5 @@ def triage(results: list[FileResult], ai_url: str, model: str = "", engine=None)
         return None
     if not text:
         return None
+    text = _trim_incomplete_tail(text)
     return {"model": chosen, "summary": _verified_live_guard(_no_findings_guard(text, results), results)}

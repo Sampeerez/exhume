@@ -245,3 +245,31 @@ def test_verified_live_guard_leaves_text_alone_when_something_is_actually_live()
     results = [FileResult(path="a.env", name="a.env", ext=".env", size=10, findings=[f])]
     text = "- [VERIFIED-LIVE] AWS Access Key ID in a.env"
     assert ai._verified_live_guard(text, results) == text
+
+
+def test_trim_incomplete_tail_drops_a_dangling_sentence():
+    """Reported from a real scan: the executive summary stopped mid-sentence after "...posing
+    significant privacy" with no closing punctuation — confirmed via finish_reason=="length"
+    that generation was cut off by the token budget, not naturally finished."""
+    text = ("The scan revealed high-risk credentials and sensitive data across various documents "
+           "and logs. The most concerning data includes widely-repeated IBANs and private IP "
+           "addresses, posing significant privacy")
+    trimmed = ai._trim_incomplete_tail(text)
+    assert trimmed == ("The scan revealed high-risk credentials and sensitive data across various "
+                       "documents and logs.")
+    assert trimmed[-1] == "."
+
+
+def test_trim_incomplete_tail_leaves_complete_text_alone():
+    text = "## Executive summary\nEverything here is a complete sentence."
+    assert ai._trim_incomplete_tail(text) == text
+
+
+def test_trim_incomplete_tail_drops_a_dangling_bullet():
+    text = "- bullet one\n- bullet two\n- an incomplete third bul"
+    assert ai._trim_incomplete_tail(text) == "- bullet one\n- bullet two"
+
+
+def test_trim_incomplete_tail_keeps_short_text_with_no_good_cut_point():
+    assert ai._trim_incomplete_tail("short") == "short"
+    assert ai._trim_incomplete_tail("") == ""
