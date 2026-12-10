@@ -188,10 +188,15 @@ h3{margin:16px 0 4px;color:#cbd5e1;font-size:13.5px}
 .hdrbtns{display:flex;gap:8px;flex-shrink:0}
 .btn.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .btn.danger:hover{border-color:var(--crit);color:#fda4af}
+.btn.ok:hover{border-color:var(--live);color:#86efac}
 .x{background:none;border:0;color:#64748b;cursor:pointer;font-size:16px;padding:3px 8px;border-radius:6px;transition:background .12s,color .12s}
 .x:hover{background:#3a1420;color:#fda4af}
+.x.yes{background:#14301f;color:var(--live)}
+.x.yes:hover{background:#1a3d28}
 tr.row.dis,tr.row.inv{opacity:.5}
 tr.row.dis .det,tr.row.dis .val,tr.row.dis .loc{text-decoration:line-through}
+tr.row.conf{box-shadow:inset 3px 0 0 var(--live)}
+.fpcell{display:flex;gap:2px}
 .rbanner{display:none;align-items:center;gap:10px;background:#10231a;border:1px solid #1f5a3a;color:#86efac;
  border-radius:10px;padding:11px 16px;margin-bottom:14px;font-size:13px;line-height:1.5}
 .rbanner .ic{font-size:17px;flex-shrink:0}
@@ -273,7 +278,7 @@ footer{color:#48525f;font-size:12px;text-align:center;padding:30px 26px;border-t
   <span class="sep"></span>
   <label class="tog"><input type="checkbox" id="liveonly" onchange="render()"> Verified only</label>
   <label class="tog"><input type="checkbox" id="expall" onchange="toggleAll(this.checked)"> Expand all</label>
- <label class="tog"><input type="checkbox" id="hideinv" checked onchange="render();renderExtra()" title="Hide matches that failed their check (bad checksum, IP with no host) or that the local AI judged a false positive"> Hide invalid / AI false positives</label>
+ <label class="tog"><input type="checkbox" id="hideinv" checked onchange="render();renderExtra()" title="Hide matches that failed their check (bad checksum, IP with no host) or that the local AI judged a false positive — a finding you manually Confirm real always shows regardless"> Hide invalid / AI false positives</label>
   <label class="tog"><input type="checkbox" id="showdis" onchange="render()"> Show dismissed</label>
   <label class="repctl" id="pickctl" style="display:none;align-items:center;gap:6px;color:var(--mut);font-size:13px;cursor:pointer;user-select:none">
    <input type="checkbox" id="pickonly" onchange="render()"> Show only picked<span id="pickcount"></span>
@@ -281,6 +286,7 @@ footer{color:#48525f;font-size:12px;text-align:center;padding:30px 26px;border-t
   <button class="btn repctl" id="pickclear" style="display:none" onclick="clearPicks()" title="Unpick everything">Clear picks</button>
   <span class="sep noreport"></span>
   <button class="btn" onclick="copyLive()">Copy live creds</button>
+  <button class="btn noreport ok" onclick="confirmFiltered()" title="Mark every finding matching the current filters as a confirmed real/true positive">Confirm filtered</button>
   <button class="btn noreport" onclick="dismissFiltered()" title="Mark every finding matching the current filters as false positive">Dismiss filtered</button>
   <button class="btn noreport" onclick="exportReviewed()">Export reviewed CSV</button>
   <button class="btn noreport danger" onclick="restoreAll()">Restore all</button>
@@ -293,7 +299,7 @@ footer{color:#48525f;font-size:12px;text-align:center;padding:30px 26px;border-t
    <th>Verified</th>
    <th class="sortable" onclick="toggleSort('detector')">Detector<span class="sortarrow" id="sa-detector"></span></th>
    <th class="sortable" onclick="toggleSort('loc')">Location<span class="sortarrow" id="sa-loc"></span></th>
-   <th>Value</th><th class="fpcol" style="width:34px"></th></tr></thead>
+   <th>Value</th><th class="fpcol" style="width:64px"></th></tr></thead>
   <tbody id="rows"></tbody>
  </table></div>
 
@@ -327,6 +333,12 @@ const SEVLBL={3:'CRITICAL',2:'HIGH',1:'MEDIUM'};
 const SKEY='exhume-dismissed:'+ROOT;
 let DIS=new Set(); try{DIS=new Set(JSON.parse(localStorage.getItem(SKEY)||'[]'));}catch(e){}
 function saveDis(){try{localStorage.setItem(SKEY,JSON.stringify([...DIS]));}catch(e){}}
+// ---- manual review: confirm a finding as a real/true positive — the opposite of dismissing it
+// as a false positive. The two are mutually exclusive (confirming clears a dismiss and vice versa),
+// and confirming overrides the deterministic/AI "invalid"/"false" verdict so a human call always wins.
+const CKEY='exhume-confirmed:'+ROOT;
+let CONF=new Set(); try{CONF=new Set(JSON.parse(localStorage.getItem(CKEY)||'[]'));}catch(e){}
+function saveConf(){try{localStorage.setItem(CKEY,JSON.stringify([...CONF]));}catch(e){}}
 // ---- picking (report mode): choose exactly which findings show on screen, e.g. 2 highs + 1 medium,
 // independent of the severity tab/search/detector filters, so a screenshot shows precisely that mix.
 const PKEY='exhume-picked:'+ROOT;
@@ -370,6 +382,11 @@ function vbadge(f){
          +'generic secret has no checksum, no host to contact) — only the AI judges it">— n/a</span>'
   }[f.verified]||'')+ai;
 }
+function mbadge(f){
+ if(CONF.has(f.fingerprint)) return ' <span class="vbadge v-valid" title="You confirmed this is a real finding">✓ confirmed real</span>';
+ if(DIS.has(f.fingerprint)) return ' <span class="vbadge v-invalid" title="You dismissed this as not real">✕ dismissed</span>';
+ return '';
+}
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1300);}
 function copy(txt){navigator.clipboard.writeText(txt).then(()=>toast('Copied')).catch(()=>toast('Copy failed'));}
 // ---- censoring (report mode) ----
@@ -406,7 +423,7 @@ function matchBase(f){
  const liveonly=document.getElementById('liveonly').checked;
  const showdis=document.getElementById('showdis').checked&&!REPORT;
  if(!showdis && DIS.has(f.fingerprint)) return false;
- if((document.getElementById('hideinv').checked||REPORT) && (f.verified==='invalid'||f.ai==='false')) return false;
+ if((document.getElementById('hideinv').checked||REPORT) && (f.verified==='invalid'||f.ai==='false') && !CONF.has(f.fingerprint)) return false;
  if(fSev==='live'){ if(f.verified!=='live') return false; }
  else if(fSev!=='all'){ if(String(f.severity)!==fSev) return false; }
  if(liveonly && f.verified!=='live') return false;
@@ -448,9 +465,18 @@ function detailHTML(f,i){
    code+='<div class="ln'+hit+'"><span class="gutter">'+n+'</span><span class="src">'+hi(t,f)+'</span></div>';
  });
  if(!code) code='<div class="ln"><span class="src">'+hi(f.context,f)+'</span></div>';
- const vb = vbadge(f)||'unknown';
+ const vb = (vbadge(f)||'unknown')+mbadge(f);
  const dis=DIS.has(f.fingerprint);
+ const conf=CONF.has(f.fingerprint);
  const occ=f.occurrences||1;
+ let reviewBtns;
+ if(conf) reviewBtns='<button class="btn" onclick="setConf(['+i+'],false)">Unconfirm</button>'
+   +'<button class="btn danger" onclick="setDis(['+i+'],true)">Not real — dismiss</button>';
+ else if(dis) reviewBtns='<button class="btn" onclick="setDis(['+i+'],false)">Restore</button>'
+   +'<button class="btn ok" onclick="setConf(['+i+'],true)">Confirm real</button>';
+ else reviewBtns='<button class="btn ok" onclick="setConf(['+i+'],true)">Confirm real</button>'
+   +'<button class="btn danger" onclick="setDis(['+i+'],true)">Not real — dismiss</button>'
+   +'<button class="btn danger" onclick="dismissWhere('+i+',\'detector\')">Dismiss whole detector</button>';
  return '<div class="detailbox">'
   +'<div class="dgrid">'
   +'<div><span class="k">'+(occ>1?'First location':'Location')+'</span><span class="loc">'+loc+'</span></div>'
@@ -462,27 +488,29 @@ function detailHTML(f,i){
   +'<div class="detailbtns">'
   +'<button class="btn" onclick="copy(DATA.findings['+i+'].value)">Copy value</button>'
   +'<button class="btn" onclick="copy((DATA.findings['+i+'].locations||[]).map(l=>l.path+\':\'+l.line).join(\'\\n\'))">Copy all locations</button>'
-  +(dis?'<button class="btn" onclick="setDis(['+i+'],false)">Restore</button>'
-       :'<button class="btn danger" onclick="setDis(['+i+'],true)">Not real — dismiss</button>'
-        +'<button class="btn danger" onclick="dismissWhere('+i+',\'detector\')">Dismiss whole detector</button>')
+  +reviewBtns
   +'</div>'
   +'<div class="code">'+code+'</div>'
   +'</div>';
 }
 function rowFor(f,i){
  const tr=document.createElement('tr');
- tr.className='row'+(DIS.has(f.fingerprint)?' dis':'')+(f.verified==='invalid'||f.ai==='false'?' inv':'')
+ const dis=DIS.has(f.fingerprint);
+ const conf=CONF.has(f.fingerprint);
+ tr.className='row'+(dis?' dis':'')+(f.verified==='invalid'||f.ai==='false'?' inv':'')+(conf?' conf':'')
   +(REPORT&&PICK.has(f.fingerprint)?' picked':'');
- const vb=vbadge(f);
+ const vb=vbadge(f)+mbadge(f);
  const occ=f.occurrences||1;
  const occBadge=occ>1?'<span class="occ" title="This exact value appears in '+occ.toLocaleString()+' places">×'+occ.toLocaleString()+'</span>':'';
  const locText=esc(relPath(f.path))+':'+f.line+(f.col?(':'+f.col):'');
  const loc='<span class="locpath" title="'+(REPORT?'':'Click to copy · ')+locText+'">'+locText+'</span>'+occBadge;
- const dis=DIS.has(f.fingerprint);
  const picked=PICK.has(f.fingerprint);
  const fpcell=REPORT
   ?'<td class="fpcol"><input type="checkbox" class="pickbox" '+(picked?'checked':'')+' title="Pick this one for the screenshot"></td>'
-  :'<td class="fpcol"><button class="x" title="'+(dis?'Restore':'Not a real finding — dismiss')+'">'+(dis?'↺':'✕')+'</button></td>';
+  :'<td class="fpcol"><div class="fpcell">'
+   +'<button class="x confbtn'+(conf?' yes':'')+'" title="'+(conf?'Unconfirm':'Confirm this is a real finding')+'">✓</button>'
+   +'<button class="x dismissbtn'+(dis?' yes':'')+'" title="'+(dis?'Restore':'Not a real finding — dismiss')+'">'+(dis?'↺':'✕')+'</button>'
+   +'</div></td>';
  tr.innerHTML='<td><span class="caret">▸</span></td>'
   +'<td><span class="pill p'+f.severity+'">'+SEVLBL[f.severity]+'</span></td>'
   +'<td>'+vb+'</td><td class="det">'+esc(f.detector)+'</td>'
@@ -506,7 +534,8 @@ function rowFor(f,i){
   });
   tr.querySelector('.pickbox').addEventListener('click',ev=>ev.stopPropagation());
  } else {
-  tr.querySelector('.x').addEventListener('click',ev=>{ev.stopPropagation();setDis([i],!dis);});
+  tr.querySelector('.confbtn').addEventListener('click',ev=>{ev.stopPropagation();setConf([i],!conf);});
+  tr.querySelector('.dismissbtn').addEventListener('click',ev=>{ev.stopPropagation();setDis([i],!dis);});
  }
  return tr;
 }
@@ -528,7 +557,8 @@ function render(resetPage){
  let ninv=0; if(document.getElementById('hideinv').checked||REPORT) DATA.findings.forEach(f=>{if(f.verified==='invalid'||f.ai==='false')ninv++;});
  const ni=ninv?(' · '+ninv.toLocaleString()+' hidden'):'';
  const nd=DIS.size?(' · '+DIS.size.toLocaleString()+' dismissed'):'';
- document.getElementById('count').textContent=view.length.toLocaleString()+' / '+DATA.findings.length.toLocaleString()+' unique value(s)'+ni+nd;
+ const nc=CONF.size?(' · '+CONF.size.toLocaleString()+' confirmed real'):'';
+ document.getElementById('count').textContent=view.length.toLocaleString()+' / '+DATA.findings.length.toLocaleString()+' unique value(s)'+ni+nd+nc;
  renderPager(pages); updateCards();
 }
 function updateCards(){ // totals minus dismissed (dismissed ones can only be among the embedded findings)
@@ -541,8 +571,12 @@ function updateCards(){ // totals minus dismissed (dismissed ones can only be am
  });
 }
 function setDis(idx,on){
- idx.forEach(i=>{const fp=DATA.findings[i].fingerprint; on?DIS.add(fp):DIS.delete(fp);});
- saveDis(); render(false);
+ idx.forEach(i=>{const fp=DATA.findings[i].fingerprint; on?DIS.add(fp):DIS.delete(fp); if(on) CONF.delete(fp);});
+ saveDis(); saveConf(); render(false);
+}
+function setConf(idx,on){
+ idx.forEach(i=>{const fp=DATA.findings[i].fingerprint; on?CONF.add(fp):CONF.delete(fp); if(on) DIS.delete(fp);});
+ saveConf(); saveDis(); render(false);
 }
 function dismissWhere(i,kind){
  const f=DATA.findings[i]; const hit=[];
@@ -555,12 +589,18 @@ function dismissFiltered(){
  if(!confirm('Mark '+view.length.toLocaleString()+' filtered findings as NOT real?\nYou can undo it with "Show dismissed" or "Restore all".')) return;
  setDis(view.slice(),true);
 }
+function confirmFiltered(){
+ if(!view.length){toast('Nothing to confirm');return;}
+ if(!confirm('Mark '+view.length.toLocaleString()+' filtered findings as confirmed real?\nYou can undo it per-row with "Unconfirm".')) return;
+ setConf(view.slice(),true);
+}
 function restoreAll(){ if(!DIS.size||!confirm('Restore all '+DIS.size+' dismissed findings?')) return; DIS=new Set(); saveDis(); render(false); }
 function csvCell(v){v=String(v==null?'':v);return '"'+v.replace(/"/g,'""')+'"';}
 function exportReviewed(){
- const rows=[['severity','verified','detector','occurrences','path','line','value','detail']];
+ const rows=[['severity','verified','your_review','detector','occurrences','path','line','value','detail']];
  DATA.findings.forEach(f=>{ if(DIS.has(f.fingerprint)) return;
-  rows.push([SEVLBL[f.severity],f.verified==='live'?'LIVE':(f.verified==='dead'?'DEAD':''),f.detector,
+  rows.push([SEVLBL[f.severity],f.verified==='live'?'LIVE':(f.verified==='dead'?'DEAD':''),
+             CONF.has(f.fingerprint)?'confirmed real':'',f.detector,
              f.occurrences||1,f.path,f.line,f.value,f.detail||'']); });
  const blob=new Blob(['﻿'+rows.map(r=>r.map(csvCell).join(',')).join('\n')],{type:'text/csv'});
  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='exhume_reviewed.csv'; a.click();
