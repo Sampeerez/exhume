@@ -68,8 +68,10 @@ def build_parser() -> argparse.ArgumentParser:
         description=f"Exhume v{__version__} — sensitive-data discovery and verification.",
         formatter_class=argparse.RawDescriptionHelpFormatter, epilog=_EPILOG,
     )
-    p.add_argument("target", help="Folder, SMB (mounted or smb://), docker://img, s3://bucket, "
-                                   "https://host, a surface --json-out report, file or git repo")
+    p.add_argument("target", nargs="?", default=None,
+                   help="Folder, SMB (mounted or smb://), docker://img, s3://bucket, "
+                        "https://host, a surface --json-out report, file or git repo "
+                        "(not needed with --update)")
     p.add_argument("-o", "--output", default=None,
                    help="Output file prefix (default: named after the scanned file/folder)")
     p.add_argument("--version", action="version", version=f"exhume {__version__}")
@@ -185,6 +187,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="don't interactively ask how thorough a web scan should be — just use "
                         "the flags given (default behavior is used automatically anyway when "
                         "not run from a terminal, e.g. in scripts/CI)")
+    p.add_argument("--update", action="store_true",
+                   help="pull the latest commits into this editable install right now and exit "
+                        "(works from anywhere exhume is on PATH; no target needed)")
 
     p.set_defaults(db_peek=True, git_history=True, autoinstall=True, ocr=True, ai=True, verify=True,
                    scan_strings=True, web_probe_common_paths=True)
@@ -201,6 +206,20 @@ def _find_repo_root(start_file: str) -> str | None:
             return None
         d = parent
     return None
+
+
+def _run_update() -> int:
+    """`exhume --update`: pull the latest commits right now, regardless of the once-a-day
+    check's cache or whether this is an interactive terminal — the explicit, on-demand escape
+    hatch for "I'm on PATH via pipx, I don't remember/care where the repo lives, just update"."""
+    repo_root = _find_repo_root(__file__)
+    if repo_root is None:
+        eprint(f"{Colors.R}Not an editable git install — nothing to pull. Reinstall with "
+               f"`pipx install --force git+https://github.com/Sampeerez/exhume` instead.{Colors.END}")
+        return 1
+    eprint(f"{Colors.CY}Pulling latest changes into {repo_root} ...{Colors.END}")
+    result = subprocess.run(["git", "-C", repo_root, "pull", "--ff-only"])
+    return result.returncode
 
 
 def _check_for_updates(no_prompt: bool) -> None:
@@ -300,8 +319,13 @@ def args_to_config(a: argparse.Namespace) -> Config:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     Colors.auto(args.no_color)
+    if args.update:
+        return _run_update()
+    if args.target is None:
+        parser.error("the following arguments are required: target")
     _check_for_updates(args.no_prompt)
     _interactive_web_prompt(args, sys.argv[1:] if argv is None else argv)
     cfg = args_to_config(args)
