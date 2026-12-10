@@ -5,7 +5,9 @@ import argparse
 import os
 import re
 import shutil
+import subprocess
 import sys
+import time
 
 from . import __version__
 from .config import Config
@@ -189,6 +191,57 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _find_repo_root(start_file: str) -> str | None:
+    d = os.path.dirname(os.path.abspath(start_file))
+    for _ in range(6):
+        if os.path.isdir(os.path.join(d, ".git")):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+    return None
+
+
+def _check_for_updates(no_prompt: bool) -> None:
+    """An editable install (``pipx install -e`` / ``pip install -e``) runs straight off this git
+    clone, so pulling is the entire update story — no reinstall needed. Checks origin's default
+    branch HEAD against the local one, at most once a day, and offers to pull if they differ.
+    Silently skipped for frozen (non-git) installs, non-interactive runs, or when offline."""
+    if no_prompt or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return
+    repo_root = _find_repo_root(__file__)
+    if repo_root is None:
+        return
+    cache_file = os.path.join(repo_root, ".git", ".last_update_check")
+    try:
+        if os.path.exists(cache_file) and time.time() - os.path.getmtime(cache_file) < 86400:
+            return
+        with open(cache_file, "w", encoding="utf-8"):
+            pass
+    except OSError:
+        pass
+    try:
+        local = subprocess.run(["git", "-C", repo_root, "rev-parse", "HEAD"],
+                                capture_output=True, text=True, timeout=3, check=True).stdout.strip()
+        remote_out = subprocess.run(["git", "-C", repo_root, "ls-remote", "origin", "HEAD"],
+                                     capture_output=True, text=True, timeout=5, check=True).stdout
+        remote = remote_out.split()[0] if remote_out.split() else ""
+    except (subprocess.SubprocessError, OSError):
+        return
+    if not local or not remote or local == remote:
+        return
+    eprint(f"{Colors.Y}A newer version of exhume is available upstream — this install tracks "
+           f"the git repo directly, so a pull is the whole update.{Colors.END}")
+    try:
+        choice = input(f"{Colors.BOLD}Pull it now? [y/N] > {Colors.END}").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        choice = ""
+    if choice == "y":
+        subprocess.run(["git", "-C", repo_root, "pull", "--ff-only"])
+        eprint(f"{Colors.GR}Updated. Re-run the command to use the new version.{Colors.END}\n")
+
+
 def _interactive_web_prompt(args: argparse.Namespace, raw_argv: list[str]) -> None:
     """When scanning a web target or a surface report from a real terminal, with none of the
     web-thoroughness flags given explicitly, ask once instead of silently picking a side.
@@ -249,6 +302,7 @@ def args_to_config(a: argparse.Namespace) -> Config:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     Colors.auto(args.no_color)
+    _check_for_updates(args.no_prompt)
     _interactive_web_prompt(args, sys.argv[1:] if argv is None else argv)
     cfg = args_to_config(args)
 

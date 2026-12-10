@@ -36,17 +36,31 @@ Sensitive-data discovery and verification for security audits and pentests.
 
 ## Install
 
+If you have a local clone of this repo:
+
+```bash
+pipx install --editable .
+```
+
+This puts `exhume` on your `PATH` (via `~/.local/bin`, which `pipx` manages) without ever needing
+to activate a virtualenv — and because it's editable, `git pull`ing this repo later is the entire
+update, no reinstall step required. `exhume` also checks once a day, when run from a real
+terminal, whether `origin` has new commits and offers to pull them for you (`--no-prompt` to
+disable).
+
+No local clone? Install straight from GitHub instead:
+
 ```bash
 pipx install "git+https://github.com/Sampeerez/exhume"
 ```
 
-No `pipx`? `pip install pipx` (or `brew install pipx`), then rerun the line above. That's the whole
-install — everything else (document/archive readers, OCR, the local AI model) sets itself up the
-first time it's actually needed.
+No `pipx`? `pip install pipx` (or `brew install pipx`), then rerun one of the lines above. That's
+the whole install — everything else (document/archive readers, OCR, the local AI model) sets
+itself up the first time it's actually needed.
 
-To get a newer version later: pipx won't do this on its own, and — because this installs straight
-from GitHub rather than a package index — `pipx upgrade exhume` won't either (it'll say "unchanged").
-Reinstall it instead:
+The GitHub-URL install is a frozen snapshot: pipx won't update it on its own, and `pipx upgrade
+exhume` won't either (it'll say "unchanged") since there's no version bump to detect. Force a
+reinstall to get a newer snapshot:
 
 ```bash
 pipx install --force "git+https://github.com/Sampeerez/exhume"
