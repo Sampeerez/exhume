@@ -88,9 +88,16 @@ exhume . --mask --no-open                          # client-safe output, don't o
 | `--no-strings` · `--no-ocr` · `--max-size N` | Turn off one piece of the exhaustive default instead of all of it |
 | `--rules FILE` · `--allowlist FILE` | Custom rules ([example](rules/example.yaml)) · regexes to ignore |
 | `--no-db-peek` · `--db-max-rows N` | Skip database content · rows sampled per table (default 5000) |
+| `--web-max-resources N` · `--web-concurrency N` | For a URL/`surface` report target: resources fetched per host (default 60) · hosts in parallel (default 4) |
 | `--no-autoinstall` | Never install anything automatically |
 
 Run `exhume --help` for the full list. Exit code is `1` when a High/Critical finding exists.
+
+**Scanning a URL or a `surface --json-out` report from a real terminal, with none of
+`--web-timeout`/`--web-max-resources`/`--web-concurrency` given?** exhume asks once whether to
+raise those limits ("Maximum mode": 300 resources/host, 10 hosts in parallel) or keep the standard
+ones. Scripts, CI, and anything piped skip the question automatically. Pass any of those three
+flags yourself, or `--no-prompt`, to skip the question outright.
 </details>
 
 ## The report

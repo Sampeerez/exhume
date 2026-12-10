@@ -15,6 +15,7 @@ from .extractors.mdb_peek import available as mdb_available
 from .extractors.ocr import tesseract_available
 from .reporting import print_report, write_outputs
 from .scanner import Scanner
+from .sources import web as web_src
 
 _BANNER = "  exhume · secrets discovery & verification\n"
 
@@ -178,9 +179,44 @@ def build_parser() -> argparse.ArgumentParser:
                      help="Don't probe common sensitive paths (.env, .git/config, ...) "
                           "on a web target, only fetch the page and its linked assets")
 
+    p.add_argument("--no-prompt", action="store_true",
+                   help="don't interactively ask how thorough a web scan should be — just use "
+                        "the flags given (default behavior is used automatically anyway when "
+                        "not run from a terminal, e.g. in scripts/CI)")
+
     p.set_defaults(db_peek=True, git_history=True, autoinstall=True, ocr=True, ai=True, verify=True,
                    scan_strings=True, web_probe_common_paths=True)
     return p
+
+
+def _interactive_web_prompt(args: argparse.Namespace, raw_argv: list[str]) -> None:
+    """When scanning a web target or a surface report from a real terminal, with none of the
+    web-thoroughness flags given explicitly, ask once instead of silently picking a side.
+    Skipped for non-web targets and any non-interactive invocation (scripts/CI get today's
+    plain defaults, same as always)."""
+    if not (web_src.is_web_target(args.target) or web_src.is_surface_report_target(args.target)):
+        return
+    explicit_flags = ("--web-timeout", "--web-max-resources", "--web-concurrency")
+    if args.no_prompt or any(f in raw_argv for f in explicit_flags):
+        return
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return
+
+    eprint(f"\n{Colors.CY}{Colors.BOLD}How thorough should this web scan be?{Colors.END}")
+    eprint(f"  {Colors.BOLD}[1]{Colors.END} Standard (default) — up to 60 resources per live "
+           f"host, 4 hosts fetched in parallel.")
+    eprint(f"  {Colors.BOLD}[2]{Colors.END} Maximum — up to 300 resources per live host, 10 "
+           f"hosts fetched in parallel (slower, more complete).")
+    try:
+        choice = input(f"{Colors.BOLD}[1/2, Enter=1] > {Colors.END}").strip()
+    except (EOFError, KeyboardInterrupt):
+        choice = ""
+    if choice == "2":
+        args.web_max_resources = 300
+        args.web_concurrency = 10
+        eprint(f"{Colors.GR}Maximum mode.{Colors.END}\n")
+    else:
+        eprint(f"{Colors.GR}Standard mode.{Colors.END}\n")
 
 
 def args_to_config(a: argparse.Namespace) -> Config:
@@ -212,8 +248,9 @@ def args_to_config(a: argparse.Namespace) -> Config:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    Colors.auto(args.no_color)
+    _interactive_web_prompt(args, sys.argv[1:] if argv is None else argv)
     cfg = args_to_config(args)
-    Colors.auto(cfg.no_color)
 
     if not cfg.no_color:
         eprint(f"{Colors.CY}{_BANNER}{Colors.END}")
