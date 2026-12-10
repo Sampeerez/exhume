@@ -533,15 +533,29 @@ class Scanner:
                    f"{st['listed']} numbered-list, {st['noise']} binary-noise, {st['cached']} remembered, "
                    f"{st['inherited']} inherited"
                    f"{', ' + str(st['skipped']) + ' not judged' if st['skipped'] else ''}).{Colors.END}")
+            self._warn_on_ai_errors(st, "judging matches")
         if has_assets:
             sa = ai_filter.judge_assets(results, engine)
             self.stats.ai_filter = {**self.stats.ai_filter, "assets_noise": sa["false"],
                                     "assets_kept": sa["real"]}
             eprint(f"{Colors.GR}AI assets: {sa['false']} noise file(s) hidden, {sa['real']} kept "
                    f"({sa['asked']} model calls).{Colors.END}")
+            self._warn_on_ai_errors(sa, "judging assets")
             n = ai_filter.judge_db_insights(results, engine)
             if n:
                 eprint(f"{Colors.GR}AI: wrote a one-line risk summary for {n} sensitive database(s).{Colors.END}")
+
+    @staticmethod
+    def _warn_on_ai_errors(st: dict, doing: str) -> None:
+        """"N not judged" alone doesn't say whether that's the call budget being conservative or
+        the engine actually broken (a llama-cpp/Ollama crash swallowed down to None, previously
+        with no trace at all) — surface the real reason so "the AI isn't working" is diagnosable
+        instead of a silent drop in coverage."""
+        errors = st.get("errors") or 0
+        if not errors:
+            return
+        eprint(f"{Colors.Y}AI: {errors} call(s) failed while {doing} — {st.get('first_error')} "
+              f"(these matches were left unjudged, not hidden).{Colors.END}")
 
     def _verify_ips(self, results: list[FileResult]) -> None:
         """Check that every discovered IP is a real, reachable/assigned host (deduplicated)."""

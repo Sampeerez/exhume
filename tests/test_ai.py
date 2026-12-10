@@ -79,6 +79,36 @@ def test_triage_retries_with_fewer_findings_when_prompt_overflows_context():
     assert eng.calls[-1] <= 10         # eventually retried small enough to succeed
 
 
+def test_triage_retries_when_engine_returns_empty_without_raising():
+    """A smaller/local model can fail "quietly" on an oversized prompt — returning an empty
+    string instead of raising — and the retry ladder must still kick in for that case, not
+    just for an outright exception (the bug: the loop used to `break` on ANY non-exception
+    return, even "", so an empty-but-not-raising first attempt silently gave up with no
+    summary at all instead of ever trying a smaller prompt)."""
+
+    class SilentlyEmptyThenOkEngine:
+        name = "fake"
+        calls = []
+
+        def generate(self, system, user, max_tokens=380):
+            n = user.count("value=")
+            self.calls.append(n)
+            return "" if n > 10 else "## Executive summary\nSmaller prompt accepted.\n"
+
+    results = []
+    for i in range(50):
+        f = Finding(detector="Public IPv4", severity=Severity.MEDIUM, line=1,
+                    redacted=f"1.2.3.{i}", context=f"ip={i}", path=f"/a/b/c/d/e/f{i}.txt")
+        results.append(FileResult(path=f"/a/b/c/d/e/f{i}.txt", name=f"f{i}.txt", ext=".txt",
+                                  size=10, findings=[f]))
+    eng = SilentlyEmptyThenOkEngine()
+    res = ai.triage(results, "http://localhost:11434", engine=eng)
+    assert res is not None
+    assert "Smaller prompt accepted" in res["summary"]
+    assert eng.calls[0] == 50
+    assert eng.calls[-1] <= 10
+
+
 def test_triage_with_mocked_ollama(monkeypatch):
     def fake_available(url):
         return ["llama3.2"]

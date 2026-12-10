@@ -58,6 +58,38 @@ def test_parse_answers():
     assert ai_filter._parse("maybe") is None
 
 
+class CrashingEngine:
+    """Unlike the BrokenEngine fixtures above (which must never be called at all), this one IS
+    called and always raises — the case where the AI engine itself is broken (a llama-cpp/Ollama
+    crash), as opposed to a short-circuit correctly skipping the model."""
+    name = "crashing"
+
+    def ask(self, system, user, shots=()):
+        raise RuntimeError("the model process died")
+
+
+def test_judge_counts_and_reports_engine_errors_distinct_from_skips():
+    """"N not judged" alone doesn't say whether the AI is actually broken or just hit its call
+    budget — stats must expose the real engine errors (and a sample message) separately so a
+    silently-crashing engine is diagnosable instead of indistinguishable from normal capping."""
+    res = _results(["servidor 10.1.1.5"])
+    stats = ai_filter.judge(res, CrashingEngine())
+    assert stats["errors"] == 1
+    assert "the model process died" in stats["first_error"]
+    assert stats["skipped"] == 1
+    assert stats["real"] == 0 and stats["false"] == 0
+
+
+def test_judge_assets_counts_and_reports_engine_errors(tmp_path):
+    db_path = tmp_path / "data.db"
+    db_path.write_bytes(b"not a real sqlite file")
+    r = FileResult(path=str(db_path), name="data.db", ext=".db", size=1, findings=[], tags=["database"])
+    stats = ai_filter.judge_assets([r], CrashingEngine())
+    assert stats["errors"] == 1
+    assert "the model process died" in stats["first_error"]
+    assert stats["skipped"] == 1
+
+
 def test_noise_files_are_never_assets():
     from exhume.extractors.magic import classify
     assert classify("Thumbs.db", ".db", None) == []

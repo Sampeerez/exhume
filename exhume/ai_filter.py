@@ -545,7 +545,7 @@ def judge(results: list[FileResult], engine, max_calls: int = 4000) -> dict:
     """Judge ambiguous findings in place. Returns counters for reporting."""
     cand = [f for r in results for f in r.findings if _is_judged(f)]
     stats = {"candidates": len(cand), "asked": 0, "cached": 0, "labeled": 0, "listed": 0, "noise": 0,
-             "real": 0, "false": 0, "inherited": 0, "skipped": 0}
+             "real": 0, "false": 0, "inherited": 0, "skipped": 0, "errors": 0, "first_error": None}
     if not cand:
         return stats
     # most severe / most relevant first so the call budget is spent where it matters
@@ -595,7 +595,10 @@ def judge(results: list[FileResult], engine, max_calls: int = 4000) -> dict:
             eprint(f"\r{Colors.GR}  AI judged {stats['asked']} matches ({rate:.2f}s each)...{Colors.END}", end="")
         try:
             v = _parse(engine.ask(_SYSTEM, _prompt(f), _shots(f)))
-        except Exception:
+        except Exception as exc:
+            stats["errors"] += 1
+            if stats["first_error"] is None:
+                stats["first_error"] = str(exc) or type(exc).__name__
             return None
         if v:
             by_value[k1] = by_ctx[k2] = v
@@ -742,7 +745,7 @@ def judge_db_insights(results: list[FileResult], engine, max_calls: int = _MAX_I
 
 def judge_assets(results: list[FileResult], engine, max_calls: int = 1500) -> dict:
     """Mark database/config assets the AI considers noise. One call per distinct (name, type)."""
-    stats = {"asked": 0, "real": 0, "false": 0, "skipped": 0}
+    stats = {"asked": 0, "real": 0, "false": 0, "skipped": 0, "errors": 0, "first_error": None}
     cache: dict[tuple, str | None] = {}
     for r in results:
         tag = "database" if "database" in r.tags else "config" if "config" in r.tags else None
@@ -760,8 +763,11 @@ def judge_assets(results: list[FileResult], engine, max_calls: int = 1500) -> di
             stats["asked"] += 1
             try:
                 cache[key] = _parse(engine.ask(_ASSET_SYSTEM, _asset_prompt(r, tag), _ASSET_SHOTS))
-            except Exception:
+            except Exception as exc:
                 cache[key] = None
+                stats["errors"] += 1
+                if stats["first_error"] is None:
+                    stats["first_error"] = str(exc) or type(exc).__name__
         v = cache[key]
         if v:
             r.ai_verdict = v

@@ -236,9 +236,13 @@ def triage(results: list[FileResult], ai_url: str, model: str = "", engine=None)
             try:
                 text = engine.generate(_SYSTEM, _build_prompt(results, max_groups=cap),
                                        max_tokens=_GEN_MAX_TOKENS).strip()
-                break
             except Exception:
                 text = ""
+            # A smaller model can also fail "quietly" — returning empty instead of raising
+            # (e.g. an immediate stop token on an oversized prompt) — so retrying only on an
+            # exception left the ladder below unreachable for exactly the case it exists for.
+            if text:
+                break
         if text:
             text = _verified_live_guard(_no_findings_guard(_trim_incomplete_tail(text), results), results)
             return {"model": getattr(engine, "name", "local AI"), "summary": text}
