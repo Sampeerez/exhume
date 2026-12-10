@@ -30,6 +30,9 @@ Sensitive-data discovery and verification for security audits and pentests.
   API (AWS, GitHub, GitLab, Slack, Stripe…), so a report says which ones genuinely work.
 - **Stays on your machine**: scanning, checking and the AI judging it all never leave your laptop —
   see [Privacy](#privacy).
+- **Picks up where [surface](https://github.com/Sampeerez/surface) leaves off**: feed it a
+  `surface --json-out` report and it fetches every live host surface found — page, linked JS,
+  source maps, common leak paths — and scans it all for exposed secrets.
 
 ## Install
 
@@ -61,6 +64,8 @@ exhume . --git --only-verified                     # repo + full history, show o
 exhume smb://10.0.0.5/Finance --smb-user audit --smb-pass '***'
 exhume docker://myapp:latest --sarif               # Docker image
 exhume s3://my-bucket/logs                         # S3 bucket
+exhume https://staging.example.com                 # live host: page, assets, common leak paths
+exhume surface_report.json                         # every live host from a `surface --json-out` run
 exhume backup.zip --quick                          # fast, limited pass instead of the default
 exhume . --baseline known.json --write-baseline known.json   # re-audit: only what's new
 exhume . --mask --no-open                          # client-safe output, don't open the report

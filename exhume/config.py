@@ -86,6 +86,14 @@ class Config:
     s3_region: str = ""
     s3_all: bool = False
 
+    # --- Web (live URL / surface report) ---
+    web_timeout: int = 10
+    web_max_resources: int = 60        # per host, keeps this best-effort, not an aggressive spider
+    web_concurrency: int = 4           # hosts fetched in parallel from a surface report; each
+                                        # host already runs its own small per-host fetch pool, so
+                                        # this stays modest to avoid overloading one target/WAF
+    web_probe_common_paths: bool = True
+
     def resolved_workers(self) -> int:
         if self.workers and self.workers > 0:
             return self.workers

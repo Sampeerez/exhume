@@ -43,6 +43,8 @@ Examples:
   exhume smb://10.0.0.5/Finance --smb-user audit --smb-pass '***'
   exhume docker://myapp:latest --sarif
   exhume s3://my-bucket/logs
+  exhume https://target.example.com        # fetches the page, its assets and common leak paths
+  exhume surface_report.json               # scans every live host from a `surface --json-out` run
   exhume backup.zip --rules client_rules.yaml
   exhume . --quick                         # fast, limited pass instead of the exhaustive default
   exhume . --baseline known.json           # only show NEW findings
@@ -63,7 +65,8 @@ def build_parser() -> argparse.ArgumentParser:
         description=f"Exhume v{__version__} — sensitive-data discovery and verification.",
         formatter_class=argparse.RawDescriptionHelpFormatter, epilog=_EPILOG,
     )
-    p.add_argument("target", help="Folder, SMB (mounted or smb://), docker://img, s3://bucket, file or git repo")
+    p.add_argument("target", help="Folder, SMB (mounted or smb://), docker://img, s3://bucket, "
+                                   "https://host, a surface --json-out report, file or git repo")
     p.add_argument("-o", "--output", default=None,
                    help="Output file prefix (default: named after the scanned file/folder)")
     p.add_argument("--version", action="version", version=f"exhume {__version__}")
@@ -163,8 +166,20 @@ def build_parser() -> argparse.ArgumentParser:
     s3.add_argument("--s3-region", default="")
     s3.add_argument("--s3-all", action="store_true")
 
+    web = p.add_argument_group("web")
+    web.add_argument("--web-timeout", type=int, default=10,
+                     help="Per-request timeout in seconds for a web target (def 10)")
+    web.add_argument("--web-max-resources", type=int, default=60,
+                     help="Max fetched resources per live host (def 60)")
+    web.add_argument("--web-concurrency", type=int, default=4,
+                     help="Hosts fetched in parallel from a surface report (def 4)")
+    web.add_argument("--no-web-probe-common-paths", dest="web_probe_common_paths",
+                     action="store_false",
+                     help="Don't probe common sensitive paths (.env, .git/config, ...) "
+                          "on a web target, only fetch the page and its linked assets")
+
     p.set_defaults(db_peek=True, git_history=True, autoinstall=True, ocr=True, ai=True, verify=True,
-                   scan_strings=True)
+                   scan_strings=True, web_probe_common_paths=True)
     return p
 
 
@@ -188,6 +203,8 @@ def args_to_config(a: argparse.Namespace) -> Config:
         no_color=a.no_color, context_width=a.context, mask=a.mask, autoinstall=a.autoinstall,
         smb_user=a.smb_user, smb_pass=a.smb_pass, smb_domain=a.smb_domain,
         smb_port=a.smb_port, smb_all=a.smb_all, s3_region=a.s3_region, s3_all=a.s3_all,
+        web_timeout=a.web_timeout, web_max_resources=a.web_max_resources,
+        web_concurrency=a.web_concurrency, web_probe_common_paths=a.web_probe_common_paths,
     )
     cfg.apply_profile(quick=a.quick, deep=a.deep)
     return cfg

@@ -41,6 +41,7 @@ from .sources import docker as docker_src
 from .sources import filesystem, git_history
 from .sources import s3 as s3_src
 from .sources import smb as smb_src
+from .sources import web as web_src
 from .verify import VERIFIERS, verify_aws_pair, verify_single
 from .verify.network import NETWORK_VERIFIERS, raise_fd_limit
 
@@ -348,6 +349,22 @@ class Scanner:
         if s3_src.is_s3_target(target):
             eprint(f"{Colors.CY}S3: downloading objects from {target} ...{Colors.END}")
             tmp, visual = s3_src.download(target, cfg)
+            self._cleanup_dirs.append(tmp)
+            entries = [(rp, f"{visual}/{os.path.relpath(rp, tmp).replace(os.sep, '/')}")
+                       for rp in filesystem.iter_dir(tmp, cfg.follow_links)]
+            return entries, git_blobs, visual
+
+        if web_src.is_surface_report_target(target):
+            eprint(f"{Colors.CY}surface report: fetching live hosts from {target} ...{Colors.END}")
+            tmp, visual = web_src.download(target, cfg)
+            self._cleanup_dirs.append(tmp)
+            entries = [(rp, f"{visual}/{os.path.relpath(rp, tmp).replace(os.sep, '/')}")
+                       for rp in filesystem.iter_dir(tmp, cfg.follow_links)]
+            return entries, git_blobs, visual
+
+        if web_src.is_web_target(target):
+            eprint(f"{Colors.CY}Web: fetching {target} ...{Colors.END}")
+            tmp, visual = web_src.download(target, cfg)
             self._cleanup_dirs.append(tmp)
             entries = [(rp, f"{visual}/{os.path.relpath(rp, tmp).replace(os.sep, '/')}")
                        for rp in filesystem.iter_dir(tmp, cfg.follow_links)]
